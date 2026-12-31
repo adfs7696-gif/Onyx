@@ -14,10 +14,10 @@
 <h1>Onyx</h1>
 <p id="status">Verbinde ...</p>
 <div id="app" hidden>
-  <details id="handy" hidden><summary>Auf dem Handy öffnen</summary><p>Mit der Handykamera scannen. Niemandem zeigen.</p><div id="qr" style="background:#fff;padding:16px;width:max-content"></div></details>
+  <details id="handy" hidden><summary>Auf dem Handy öffnen (QR-Code)</summary><p id="qrText">Handy-Verbindung wird noch aufgebaut. Schau ins Onyx-Fenster.</p><div id="qr" style="background:#fff;padding:16px;width:max-content"></div></details>
   <video id="video" autoplay playsinline muted></video>
   <div class="zeile"><button id="reden">Gespräch starten</button><button id="drehen">Kamera wechseln</button></div>
-  <form class="zeile" id="form"><input id="text" placeholder="Oder schreiben ..." autocomplete="off"><button style="flex:0">Senden</button></form>
+  <form class="zeile" id="form"><input id="text" placeholder="Oder schreiben ..." autocomplete="off"><button style="flex:none">Senden</button></form>
   <div id="chat"></div>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
@@ -59,7 +59,7 @@ async function verbinden() {
     return setTimeout(verbinden, 3000);
   }
   $("app").hidden = false; status("Bereit.");
-  verlauf(); if (!amHandy) qrHolen();
+  verlauf(); if (!amHandy) { $("handy").hidden = false; qrHolen(); }
   await kameraAn();
 }
 
@@ -69,7 +69,7 @@ async function qrHolen() {
     if (d.link && d.link !== qrLink && window.QRCode) {
       qrLink = d.link; $("qr").textContent = "";
       new QRCode($("qr"), {text: d.link, width: 220, height: 220});
-      $("handy").hidden = false;
+      $("qrText").textContent = "Mit der Handykamera scannen. Niemandem zeigen.";
     }
   } catch {}
   setTimeout(qrHolen, 3000);
