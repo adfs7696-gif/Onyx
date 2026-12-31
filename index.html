@@ -9,12 +9,13 @@
   button{cursor:pointer} [hidden]{display:none!important}
   .zeile{display:flex;gap:8px;margin:10px 0} .zeile>*{flex:1;min-width:0}
   video{width:100%;max-height:40vh;object-fit:cover;border-radius:12px;background:#000}
+  summary{cursor:pointer;background:#222;border:1px solid #444;border-radius:10px;padding:12px;text-align:center;margin:10px 0}
   #chat p{background:#1c1c1c;padding:10px;border-radius:8px}
 </style>
 <h1>Onyx</h1>
 <p id="status">Verbinde ...</p>
 <div id="app" hidden>
-  <details id="handy" hidden><summary>Auf dem Handy öffnen (QR-Code)</summary><p id="qrText">Handy-Verbindung wird noch aufgebaut. Schau ins Onyx-Fenster.</p><div id="qr" style="background:#fff;padding:16px;width:max-content"></div></details>
+  <details id="handy" hidden><summary>📱 QR-Code fürs Handy zeigen</summary><p id="qrText">Handy-Verbindung wird noch aufgebaut. Schau ins Onyx-Fenster.</p><div id="qr" style="background:#fff;padding:16px;width:max-content"></div></details>
   <video id="video" autoplay playsinline muted></video>
   <div class="zeile"><button id="reden">Gespräch starten</button><button id="drehen">Kamera wechseln</button></div>
   <form class="zeile" id="form"><input id="text" placeholder="Oder schreiben ..." autocomplete="off"><button style="flex:none">Senden</button></form>
