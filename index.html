@@ -48,6 +48,12 @@ async function api(pfad, daten) {
   return d;
 }
 
+async function amPc() {   // am PC geht es ohne Anmeldung direkt los
+  if ($("pc").value !== "http://localhost:8765") return;
+  try { await api("/verlauf?ab=0"); offen({sitzung: ""}); }
+  catch { status("Onyx am PC nicht erreichbar. Läuft onyx.py?"); setTimeout(amPc, 3000); }
+}
+
 $("entsperren").onclick = async () => {
   try {
     const a = await api("/aufgabe");
@@ -188,5 +194,6 @@ async function verlauf() {
   } catch {}
   setTimeout(verlauf, 1000);
 }
+amPc();
 </script>
 </html>
