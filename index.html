@@ -43,6 +43,8 @@ try {
 if (amHandy && teile.get("k")) { pc = teile.get("pc"); schluessel = teile.get("k"); }
 if (!/^https:\/\/[a-z0-9-]+\.(lhr\.life|lhr\.rocks|localhost\.run)$/.test(pc) && pc !== PC) pc = "";
 history.replaceState(null, "", location.pathname);
+// Neuer Scan in einem schon offenen Tab: Seite neu laden, damit der Code gelesen wird
+window.onhashchange = () => location.reload();
 
 async function api(pfad, daten) {
   const r = await fetch(pc + pfad, {method: daten ? "POST" : "GET", body: daten && JSON.stringify(daten),
@@ -53,7 +55,11 @@ async function api(pfad, daten) {
 }
 
 async function verbinden() {
-  if (!pc) return status("Öffne diese Seite am PC und scanne den QR-Code.");
+  if (!pc) {
+    const falsch = teile.get("pc");
+    return status(falsch ? "Diese Adresse aus dem QR-Code wird nicht angenommen: " + falsch
+      : "Hier fehlt der Code. Scanne den QR-Code, der am PC unter dem Knopf 'QR-Code fürs Handy zeigen' erscheint.");
+  }
   try { await api("/verlauf?ab=0"); }
   catch {
     status(amHandy ? "Keine Verbindung. Scanne den QR-Code am PC neu." : "Onyx am PC nicht erreichbar. Läuft onyx.py?");
