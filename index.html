@@ -12,79 +12,67 @@
   #chat p{background:#1c1c1c;padding:10px;border-radius:8px}
 </style>
 <h1>Onyx</h1>
-<p id="status">Bitte mit Face ID entsperren.</p>
-<div id="tor">
-  <div class="zeile"><input id="pc" type="url" placeholder="PC-Adresse"></div>
-  <div class="zeile"><button id="entsperren">Mit Face ID entsperren</button></div>
-  <p>Erstes Mal auf diesem Gerät:</p>
-  <div class="zeile"><input id="code" inputmode="numeric" placeholder="Code vom PC"><button id="einrichten">Einrichten</button></div>
-</div>
+<p id="status">Verbinde ...</p>
 <div id="app" hidden>
+  <details id="handy" hidden><summary>Auf dem Handy öffnen</summary><p>Mit der Handykamera scannen. Niemandem zeigen.</p><div id="qr" style="background:#fff;padding:16px;width:max-content"></div></details>
   <video id="video" autoplay playsinline muted></video>
   <div class="zeile"><button id="reden">Gespräch starten</button><button id="drehen">Kamera wechseln</button></div>
   <form class="zeile" id="form"><input id="text" placeholder="Oder schreiben ..." autocomplete="off"><button style="flex:0">Senden</button></form>
   <div id="chat"></div>
 </div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const status = t => $("status").textContent = t;
 const b64 = buf => { const a = new Uint8Array(buf); let s = ""; for (let i = 0; i < a.length; i += 32768) s += String.fromCharCode(...a.subarray(i, i + 32768)); return btoa(s); };
-const b64url = buf => b64(buf).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-const bytes = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
-let sitzung = "", anzahl = 0, audio, kamera, mikro, knoten, hoert = false, beschaeftigt = false, seite = "environment";
+const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+let anzahl = 0, audio, kamera, mikro, knoten, hoert = false, beschaeftigt = false, seite = "environment";
 
-// Die Adresse wird nur eingetippt, nie aus einem Link übernommen
-try { $("pc").value = localStorage.getItem("onyxPc") || ""; } catch {}
-if (!$("pc").value && !/Android|iPhone|iPad/i.test(navigator.userAgent)) $("pc").value = "http://localhost:8765";
+const PC = "http://localhost:8765";
+const amHandy = /Android|iPhone|iPad/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent));
+let pc = amHandy ? "" : PC, schluessel = "", qrLink = "";
+// Der QR-Code bringt Adresse und Schlüssel mit
+const teile = new URLSearchParams(location.hash.slice(1));
+try {
+  if (/^https:\/\/[a-z0-9-]+\.lhr\.life$/.test(teile.get("pc"))) {
+    localStorage.setItem("onyxPc", teile.get("pc")); localStorage.setItem("onyxKey", teile.get("k"));
+  }
+  if (amHandy) { pc = localStorage.getItem("onyxPc") || ""; schluessel = localStorage.getItem("onyxKey") || ""; }
+} catch {}
+if (amHandy && teile.get("k")) { pc = teile.get("pc"); schluessel = teile.get("k"); }
+if (!/^https:\/\/[a-z0-9-]+\.lhr\.life$/.test(pc) && pc !== PC) pc = "";
+history.replaceState(null, "", location.pathname);
 
 async function api(pfad, daten) {
-  const pc = $("pc").value.trim().replace(/\/+$/, "");
-  if (!/^(http:\/\/localhost:8765|https:\/\/[^/]+\.(lhr\.life|ts\.net))$/.test(pc)) throw new Error("PC-Adresse fehlt oder ist falsch");
-  try { localStorage.setItem("onyxPc", pc); } catch {}
-  const r = await fetch(pc + pfad, {method: daten ? "POST" : "GET", headers: {"X-Sitzung": sitzung},
-                               body: daten && JSON.stringify(daten)});
+  const r = await fetch(pc + pfad, {method: daten ? "POST" : "GET", body: daten && JSON.stringify(daten),
+    headers: pc === PC ? {"X-Seite": location.origin + location.pathname} : {"X-Schluessel": schluessel}});
   const d = await r.json();
-  if (!r.ok) throw new Error(d.fehler || "Sitzung abgelaufen, Seite neu laden");
+  if (!r.ok) throw new Error(d.fehler || "Kein Zugriff");
   return d;
 }
 
-async function amPc() {   // am PC geht es ohne Anmeldung direkt los
-  if ($("pc").value !== "http://localhost:8765") return;
-  try { await api("/verlauf?ab=0"); offen({sitzung: ""}); }
-  catch { status("Onyx am PC nicht erreichbar. Läuft onyx.py?"); setTimeout(amPc, 3000); }
+async function verbinden() {
+  if (!pc) return status("Öffne diese Seite am PC und scanne den QR-Code.");
+  try { await api("/verlauf?ab=0"); }
+  catch {
+    status(amHandy ? "Keine Verbindung. Scanne den QR-Code am PC neu." : "Onyx am PC nicht erreichbar. Läuft onyx.py?");
+    return setTimeout(verbinden, 3000);
+  }
+  $("app").hidden = false; status("Bereit.");
+  verlauf(); if (!amHandy) qrHolen();
+  await kameraAn();
 }
 
-$("entsperren").onclick = async () => {
+async function qrHolen() {
   try {
-    const a = await api("/aufgabe");
-    if (!a.geraete.length) return status("Noch kein Gerät eingerichtet. Gib unten den Code ein.");
-    const c = await navigator.credentials.get({publicKey: {challenge: bytes(a.aufgabe), userVerification: "required",
-      allowCredentials: a.geraete.map(id => ({type: "public-key", id: bytes(id)}))}});
-    offen(await api("/anmelden", {id: c.id, client: b64url(c.response.clientDataJSON),
-      auth: b64url(c.response.authenticatorData), signatur: b64url(c.response.signature)}));
-  } catch (e) { status("Nicht entsperrt: " + e.message); }
-};
-
-$("einrichten").onclick = async () => {
-  try {
-    const a = await api("/aufgabe");
-    const c = await navigator.credentials.create({publicKey: {
-      challenge: bytes(a.aufgabe), rp: {name: "Onyx"},
-      user: {id: crypto.getRandomValues(new Uint8Array(16)), name: "onyx", displayName: "Onyx"},
-      pubKeyCredParams: [{type: "public-key", alg: -7}],
-      authenticatorSelection: {authenticatorAttachment: "platform", userVerification: "required"}}});
-    offen(await api("/einrichten", {code: $("code").value.trim(), id: c.id,
-      client: b64url(c.response.clientDataJSON), auth: b64url(c.response.getAuthenticatorData()),
-      schluessel: b64url(c.response.getPublicKey()), alg: c.response.getPublicKeyAlgorithm()}));
-  } catch (e) { status("Einrichten ging nicht: " + e.message); }
-};
-
-async function offen(d) {
-  sitzung = d.sitzung;
-  $("tor").hidden = true; $("app").hidden = false;
-  status("Entsperrt.");
-  verlauf();
-  await kameraAn();
+    const d = await api("/handy");
+    if (d.link && d.link !== qrLink && window.QRCode) {
+      qrLink = d.link; $("qr").textContent = "";
+      new QRCode($("qr"), {text: d.link, width: 220, height: 220});
+      $("handy").hidden = false;
+    }
+  } catch {}
+  setTimeout(qrHolen, 3000);
 }
 
 async function kameraAn() {
@@ -194,6 +182,6 @@ async function verlauf() {
   } catch {}
   setTimeout(verlauf, 1000);
 }
-amPc();
+verbinden();
 </script>
 </html>
