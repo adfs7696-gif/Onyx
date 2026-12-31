@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Onyx</title>
+<style>
+  body{font:16px system-ui,sans-serif;max-width:640px;margin:auto;padding:16px;background:#111;color:#eee}
+  input,button{font:inherit;padding:10px;border-radius:8px;border:1px solid #444;background:#222;color:#eee}
+  form{display:flex;gap:8px;margin:12px 0} form input{flex:1;min-width:0}
+  #chat p{background:#1c1c1c;padding:10px;border-radius:8px}
+</style>
+<h1>Onyx</h1>
+<input id="code" type="password" placeholder="Code aus der Onyx-Konsole">
+<p id="status">Nicht verbunden</p>
+<div id="chat"></div>
+<form id="form"><input id="text" placeholder="Schreib Onyx etwas ..." autocomplete="off"><button>Senden</button></form>
+<script>
+const URL_ONYX = "http://127.0.0.1:8765";
+const $ = id => document.getElementById(id);
+let anzahl = 0;
+try { $("code").value = localStorage.getItem("onyxCode") || ""; } catch {}
+$("code").oninput = () => { try { localStorage.setItem("onyxCode", $("code").value.trim()); } catch {} };
+const kopf = () => ({"X-Onyx-Code": $("code").value.trim(), "Content-Type": "application/json"});
+
+async function holen() {
+  try {
+    if ($("code").value.trim()) {
+      const r = await fetch(`${URL_ONYX}/?ab=${anzahl}`, {headers: kopf()});
+      if (r.status === 403) $("status").textContent = "Falscher Code";
+      else {
+        const d = await r.json();
+        if (d.anzahl < anzahl) { anzahl = 0; $("chat").textContent = ""; }  // Onyx neu gestartet
+        else {
+          for (const e of d.eintraege) {
+            const p = document.createElement("p");
+            p.textContent = `${e.wer}: ${e.text}`;
+            $("chat").append(p);
+          }
+          anzahl = d.anzahl;
+        }
+        $("status").textContent = "Verbunden";
+      }
+    }
+  } catch { $("status").textContent = "Onyx nicht erreichbar. Läuft onyx.py?"; }
+  setTimeout(holen, 1000);
+}
+
+$("form").onsubmit = async ev => {
+  ev.preventDefault();
+  const text = $("text").value.trim();
+  if (!text) return;
+  try {
+    const r = await fetch(URL_ONYX, {method: "POST", headers: kopf(), body: JSON.stringify({text})});
+    if (r.ok) $("text").value = ""; else $("status").textContent = "Nicht gesendet, Code prüfen";
+  } catch { $("status").textContent = "Onyx nicht erreichbar. Läuft onyx.py?"; }
+};
+holen();
+</script>
+</html>
