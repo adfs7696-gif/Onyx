@@ -1,59 +1,191 @@
 <!doctype html>
 <html lang="de">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Onyx</title>
 <style>
-  body{font:16px system-ui,sans-serif;max-width:640px;margin:auto;padding:16px;background:#111;color:#eee}
-  input,button{font:inherit;padding:10px;border-radius:8px;border:1px solid #444;background:#222;color:#eee}
-  form{display:flex;gap:8px;margin:12px 0} form input{flex:1;min-width:0}
+  body{font:17px system-ui,sans-serif;max-width:640px;margin:auto;padding:16px;background:#111;color:#eee}
+  input,button{font:inherit;padding:12px;border-radius:10px;border:1px solid #444;background:#222;color:#eee}
+  button{cursor:pointer} [hidden]{display:none!important}
+  .zeile{display:flex;gap:8px;margin:10px 0} .zeile>*{flex:1;min-width:0}
+  video{width:100%;max-height:40vh;object-fit:cover;border-radius:12px;background:#000}
   #chat p{background:#1c1c1c;padding:10px;border-radius:8px}
 </style>
 <h1>Onyx</h1>
-<input id="code" type="password" placeholder="Code aus der Onyx-Konsole">
-<p id="status">Nicht verbunden</p>
-<div id="chat"></div>
-<form id="form"><input id="text" placeholder="Schreib Onyx etwas ..." autocomplete="off"><button>Senden</button></form>
+<p id="status">Bitte mit Face ID entsperren.</p>
+<div id="tor">
+  <div class="zeile"><input id="pc" type="url" placeholder="PC-Adresse: https://....ts.net"></div>
+  <div class="zeile"><button id="entsperren">Mit Face ID entsperren</button></div>
+  <p>Erstes Mal auf diesem Gerät:</p>
+  <div class="zeile"><input id="code" inputmode="numeric" placeholder="Code vom PC"><button id="einrichten">Einrichten</button></div>
+</div>
+<div id="app" hidden>
+  <video id="video" autoplay playsinline muted></video>
+  <div class="zeile"><button id="reden">Gespräch starten</button><button id="drehen">Kamera wechseln</button></div>
+  <form class="zeile" id="form"><input id="text" placeholder="Oder schreiben ..." autocomplete="off"><button style="flex:0">Senden</button></form>
+  <div id="chat"></div>
+</div>
 <script>
-const URL_ONYX = "http://127.0.0.1:8765";
 const $ = id => document.getElementById(id);
-let anzahl = 0;
-try { $("code").value = localStorage.getItem("onyxCode") || ""; } catch {}
-$("code").oninput = () => { try { localStorage.setItem("onyxCode", $("code").value.trim()); } catch {} };
-const kopf = () => ({"X-Onyx-Code": $("code").value.trim(), "Content-Type": "application/json"});
+const status = t => $("status").textContent = t;
+const b64 = buf => { const a = new Uint8Array(buf); let s = ""; for (let i = 0; i < a.length; i += 32768) s += String.fromCharCode(...a.subarray(i, i + 32768)); return btoa(s); };
+const b64url = buf => b64(buf).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const bytes = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+let sitzung = "", anzahl = 0, audio, kamera, mikro, knoten, hoert = false, beschaeftigt = false, seite = "environment";
 
-async function holen() {
-  try {
-    if ($("code").value.trim()) {
-      const r = await fetch(`${URL_ONYX}/?ab=${anzahl}`, {headers: kopf()});
-      if (r.status === 403) $("status").textContent = "Falscher Code";
-      else {
-        const d = await r.json();
-        if (d.anzahl < anzahl) { anzahl = 0; $("chat").textContent = ""; }  // Onyx neu gestartet
-        else {
-          for (const e of d.eintraege) {
-            const p = document.createElement("p");
-            p.textContent = `${e.wer}: ${e.text}`;
-            $("chat").append(p);
-          }
-          anzahl = d.anzahl;
-        }
-        $("status").textContent = "Verbunden";
-      }
-    }
-  } catch { $("status").textContent = "Onyx nicht erreichbar. Läuft onyx.py?"; }
-  setTimeout(holen, 1000);
+// Die Adresse wird nur eingetippt, nie aus einem Link übernommen
+try { $("pc").value = localStorage.getItem("onyxPc") || ""; } catch {}
+
+async function api(pfad, daten) {
+  const pc = $("pc").value.trim().replace(/\/+$/, "");
+  if (!/^https:\/\/[^/]+\.ts\.net(:\d+)?$/.test(pc)) throw new Error("Trag oben die PC-Adresse ein (https://....ts.net)");
+  try { localStorage.setItem("onyxPc", pc); } catch {}
+  const r = await fetch(pc + pfad, {method: daten ? "POST" : "GET", headers: {"X-Sitzung": sitzung},
+                               body: daten && JSON.stringify(daten)});
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.fehler || "Sitzung abgelaufen, Seite neu laden");
+  return d;
 }
 
-$("form").onsubmit = async ev => {
+$("entsperren").onclick = async () => {
+  try {
+    const a = await api("/aufgabe");
+    if (!a.geraete.length) return status("Noch kein Gerät eingerichtet. Gib unten den Code ein.");
+    const c = await navigator.credentials.get({publicKey: {challenge: bytes(a.aufgabe), userVerification: "required",
+      allowCredentials: a.geraete.map(id => ({type: "public-key", id: bytes(id)}))}});
+    offen(await api("/anmelden", {id: c.id, client: b64url(c.response.clientDataJSON),
+      auth: b64url(c.response.authenticatorData), signatur: b64url(c.response.signature)}));
+  } catch (e) { status("Nicht entsperrt: " + e.message); }
+};
+
+$("einrichten").onclick = async () => {
+  try {
+    const a = await api("/aufgabe");
+    const c = await navigator.credentials.create({publicKey: {
+      challenge: bytes(a.aufgabe), rp: {name: "Onyx"},
+      user: {id: crypto.getRandomValues(new Uint8Array(16)), name: "onyx", displayName: "Onyx"},
+      pubKeyCredParams: [{type: "public-key", alg: -7}],
+      authenticatorSelection: {authenticatorAttachment: "platform", userVerification: "required"}}});
+    offen(await api("/einrichten", {code: $("code").value.trim(), id: c.id,
+      client: b64url(c.response.clientDataJSON), auth: b64url(c.response.getAuthenticatorData()),
+      schluessel: b64url(c.response.getPublicKey()), alg: c.response.getPublicKeyAlgorithm()}));
+  } catch (e) { status("Einrichten ging nicht: " + e.message); }
+};
+
+async function offen(d) {
+  sitzung = d.sitzung;
+  $("tor").hidden = true; $("app").hidden = false;
+  status("Entsperrt.");
+  verlauf();
+  await kameraAn();
+}
+
+async function kameraAn() {
+  try {
+    kamera?.getTracks().forEach(t => t.stop());
+    kamera = await navigator.mediaDevices.getUserMedia({video: {facingMode: seite}});
+    $("video").srcObject = kamera;
+  } catch { status("Kein Kamerazugriff. Erlaube ihn in den Browser-Einstellungen."); }
+}
+$("drehen").onclick = () => { seite = seite === "user" ? "environment" : "user"; kameraAn(); };
+
+function foto() {
+  const v = $("video");
+  if (!v.videoWidth) return undefined;
+  const c = document.createElement("canvas"), f = Math.min(1, 768 / v.videoWidth);
+  c.width = v.videoWidth * f; c.height = v.videoHeight * f;
+  c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.7).split(",")[1];
+}
+
+function tonStarten() {   // muss aus einem Antippen heraus passieren (iPhone)
+  audio ||= new (window.AudioContext || window.webkitAudioContext)();
+  audio.resume();
+}
+
+async function senden(daten) {
+  beschaeftigt = true; status("Onyx denkt ...");
+  try {
+    const d = await api("/reden", {...daten, bild: foto()});
+    if (d.ton && audio) {
+      const klang = await audio.decodeAudioData(bytes(d.ton).buffer);
+      status("Onyx spricht ...");
+      await new Promise(fertig => {
+        const q = audio.createBufferSource();
+        q.buffer = klang; q.connect(audio.destination); q.onended = fertig; q.start();
+      });
+    }
+    status(hoert ? "Ich höre zu." : "Bereit.");
+  } catch (e) { status(e.message); }
+  beschaeftigt = false;
+}
+
+function wav(teile, rate) {
+  const n = teile.reduce((s, t) => s + t.length, 0), v = new DataView(new ArrayBuffer(44 + n * 2));
+  const wort = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  wort(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); wort(8, "WAVEfmt ");
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  wort(36, "data"); v.setUint32(40, n * 2, true);
+  let o = 44;
+  for (const t of teile) for (const x of t) { v.setInt16(o, Math.max(-1, Math.min(1, x)) * 32767, true); o += 2; }
+  return v.buffer;
+}
+
+function aufhoeren() {
+  hoert = false; knoten?.disconnect(); mikro?.getTracks().forEach(t => t.stop());
+  $("reden").textContent = "Gespräch starten";
+}
+
+$("reden").onclick = async () => {
+  if (hoert) { aufhoeren(); return status("Bereit."); }
+  tonStarten();
+  try { mikro = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}}); }
+  catch { return status("Kein Mikrofonzugriff."); }
+  hoert = true; $("reden").textContent = "Gespräch beenden"; status("Ich höre zu.");
+  let vorlauf = [], satz = [], stille = 0;
+  knoten = audio.createScriptProcessor(2048, 1, 1);
+  audio.createMediaStreamSource(mikro).connect(knoten);
+  knoten.connect(audio.destination);
+  knoten.onaudioprocess = ev => {
+    if (beschaeftigt) { vorlauf = []; satz = []; return; }
+    const block = new Float32Array(ev.inputBuffer.getChannelData(0));
+    const dauer = block.length / audio.sampleRate;
+    const laut = Math.sqrt(block.reduce((s, x) => s + x * x, 0) / block.length) > 0.015;
+    if (!satz.length) {
+      vorlauf.push(block);
+      if (vorlauf.length * dauer > 1) vorlauf.shift();
+      if (laut) { satz = vorlauf; vorlauf = []; stille = 0; }
+      return;
+    }
+    satz.push(block);
+    stille = laut ? 0 : stille + dauer;
+    if (stille > 0.9 || satz.length * dauer > 25) {
+      const daten = {ton: b64(wav(satz, audio.sampleRate))};
+      satz = [];
+      senden(daten);
+    }
+  };
+};
+
+$("form").onsubmit = ev => {
   ev.preventDefault();
   const text = $("text").value.trim();
-  if (!text) return;
-  try {
-    const r = await fetch(URL_ONYX, {method: "POST", headers: kopf(), body: JSON.stringify({text})});
-    if (r.ok) $("text").value = ""; else $("status").textContent = "Nicht gesendet, Code prüfen";
-  } catch { $("status").textContent = "Onyx nicht erreichbar. Läuft onyx.py?"; }
+  if (!text || beschaeftigt) return;
+  tonStarten(); $("text").value = ""; senden({text});
 };
-holen();
+
+async function verlauf() {
+  try {
+    const d = await api("/verlauf?ab=" + anzahl);
+    for (const e of d.eintraege) {
+      const p = document.createElement("p");
+      p.textContent = `${e.wer}: ${e.text}`;
+      $("chat").prepend(p);
+    }
+    anzahl = d.anzahl;
+  } catch {}
+  setTimeout(verlauf, 1000);
+}
 </script>
 </html>
