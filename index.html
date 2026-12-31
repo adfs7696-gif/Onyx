@@ -35,13 +35,13 @@ let pc = amHandy ? "" : PC, schluessel = "", qrLink = "";
 // Der QR-Code bringt Adresse und Schlüssel mit
 const teile = new URLSearchParams(location.hash.slice(1));
 try {
-  if (/^https:\/\/[a-z0-9-]+\.lhr\.life$/.test(teile.get("pc"))) {
+  if (/^https:\/\/[a-z0-9-]+\.(lhr\.life|lhr\.rocks|localhost\.run)$/.test(teile.get("pc"))) {
     localStorage.setItem("onyxPc", teile.get("pc")); localStorage.setItem("onyxKey", teile.get("k"));
   }
   if (amHandy) { pc = localStorage.getItem("onyxPc") || ""; schluessel = localStorage.getItem("onyxKey") || ""; }
 } catch {}
 if (amHandy && teile.get("k")) { pc = teile.get("pc"); schluessel = teile.get("k"); }
-if (!/^https:\/\/[a-z0-9-]+\.lhr\.life$/.test(pc) && pc !== PC) pc = "";
+if (!/^https:\/\/[a-z0-9-]+\.(lhr\.life|lhr\.rocks|localhost\.run)$/.test(pc) && pc !== PC) pc = "";
 history.replaceState(null, "", location.pathname);
 
 async function api(pfad, daten) {
@@ -88,10 +88,10 @@ $("drehen").onclick = () => { seite = seite === "user" ? "environment" : "user";
 function foto() {
   const v = $("video");
   if (!v.videoWidth) return undefined;
-  const c = document.createElement("canvas"), f = Math.min(1, 768 / v.videoWidth);
+  const c = document.createElement("canvas"), f = Math.min(1, 512 / v.videoWidth);
   c.width = v.videoWidth * f; c.height = v.videoHeight * f;
   c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
-  return c.toDataURL("image/jpeg", 0.7).split(",")[1];
+  return c.toDataURL("image/jpeg", 0.6).split(",")[1];
 }
 
 function tonStarten() {   // muss aus einem Antippen heraus passieren (iPhone)
@@ -181,7 +181,7 @@ async function verlauf() {
     }
     anzahl = d.anzahl;
   } catch {}
-  setTimeout(verlauf, 1000);
+  setTimeout(verlauf, amHandy ? 4000 : 1000);
 }
 verbinden();
 </script>
