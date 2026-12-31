@@ -14,7 +14,7 @@
 <h1>Onyx</h1>
 <p id="status">Bitte mit Face ID entsperren.</p>
 <div id="tor">
-  <div class="zeile"><input id="pc" type="url" placeholder="PC-Adresse: https://....ts.net"></div>
+  <div class="zeile"><input id="pc" type="url" placeholder="PC-Adresse"></div>
   <div class="zeile"><button id="entsperren">Mit Face ID entsperren</button></div>
   <p>Erstes Mal auf diesem Gerät:</p>
   <div class="zeile"><input id="code" inputmode="numeric" placeholder="Code vom PC"><button id="einrichten">Einrichten</button></div>
@@ -35,10 +35,11 @@ let sitzung = "", anzahl = 0, audio, kamera, mikro, knoten, hoert = false, besch
 
 // Die Adresse wird nur eingetippt, nie aus einem Link übernommen
 try { $("pc").value = localStorage.getItem("onyxPc") || ""; } catch {}
+if (!$("pc").value && !/Android|iPhone|iPad/i.test(navigator.userAgent)) $("pc").value = "http://localhost:8765";
 
 async function api(pfad, daten) {
   const pc = $("pc").value.trim().replace(/\/+$/, "");
-  if (!/^https:\/\/[^/]+\.ts\.net(:\d+)?$/.test(pc)) throw new Error("Trag oben die PC-Adresse ein (https://....ts.net)");
+  if (!/^(http:\/\/localhost:8765|https:\/\/[^/]+\.(lhr\.life|ts\.net))$/.test(pc)) throw new Error("PC-Adresse fehlt oder ist falsch");
   try { localStorage.setItem("onyxPc", pc); } catch {}
   const r = await fetch(pc + pfad, {method: daten ? "POST" : "GET", headers: {"X-Sitzung": sitzung},
                                body: daten && JSON.stringify(daten)});
